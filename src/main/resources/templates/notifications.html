@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:replace="layout :: layout(~{::title}, ~{::content})">
+<head>
+    <title>Redis TODO App - 실시간 알림</title>
+</head>
+<body>
+    <div th:fragment="content">
+        <div class="row">
+            <div class="col-12">
+                <h2 class="mb-4">
+                    <i class="fas fa-bell"></i> 실시간 알림 테스트
+                </h2>
+            </div>
+        </div>
+
+        <!-- 연결 상태 -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-wifi"></i> 실시간 연결 상태
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-4">
+                                <div class="d-flex align-items-center mb-3">
+                                    <div id="connectionIndicator" class="me-3">
+                                        <i class="fas fa-circle text-secondary fa-2x"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="mb-0" id="connectionStatus">연결 확인 중...</h6>
+                                        <small class="text-muted" id="connectionDetails">Server-Sent Events 연결을 설정하는 중입니다.</small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    <h4 id="messageCount">0</h4>
+                                    <small class="text-muted">수신한 메시지</small>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    <h4 id="connectionTime">-</h4>
+                                    <small class="text-muted">연결 시간</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <button class="btn btn-primary" onclick="reconnectSSE()">
+                                <i class="fas fa-sync"></i> 재연결
+                            </button>
+                            <button class="btn btn-secondary" onclick="clearMessages()">
+                                <i class="fas fa-trash"></i> 메시지 지우기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 테스트 액션 -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-play"></i> 알림 테스트
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-success" onclick="sendTestNotification()">
+                                <i class="fas fa-bell"></i> 테스트 알림 보내기
+                            </button>
+                            <button class="btn btn-info" onclick="createTestTodo()">
+                                <i class="fas fa-plus"></i> 테스트 할일 생성 (알림 포함)
+                            </button>
+                            <button class="btn btn-warning" onclick="sendBulkNotifications()">
+                                <i class="fas fa-bells"></i> 다중 알림 보내기 (5개)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-cog"></i> 설정
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="soundEnabled" checked>
+                            <label class="form-check-label" for="soundEnabled">
+                                알림 사운드 활성화
+                            </label>
+                        </div>
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="autoScroll" checked>
+                            <label class="form-check-label" for="autoScroll">
+                                새 메시지 시 자동 스크롤
+                            </label>
+                        </div>
+                        <div class="mb-3">
+                            <label for="userId" class="form-label">사용자 ID (개별 알림용)</label>
+                            <input type="text" class="form-control" id="userId" value="web-user" 
+                                   placeholder="사용자 ID를 입력하세요">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 실시간 메시지 로그 -->
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list"></i> 실시간 메시지 로그
+                        </h5>
+                        <div>
+                            <button class="btn btn-outline-primary btn-sm" onclick="exportLogs()">
+                                <i class="fas fa-download"></i> 로그 내보내기
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div id="messageLog" style="height: 400px; overflow-y: auto; background-color: #f8f9fa; padding: 15px; border-radius: 5px; font-family: monospace;">
+                            <div class="text-center text-muted">
+                                <i class="fas fa-clock fa-2x mb-2"></i>
+                                <p>실시간 메시지를 기다리는 중...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let messageCount = 0;
+        let connectionStartTime = null;
+        let messages = [];
+
+        // 페이지별 SSE 연결 (전역 연결과 별도)
+        let localEventSource = null;
+
+        function connectLocalSSE() {
+            if (localEventSource) {
+                localEventSource.close();
+            }
+
+            const userId = document.getElementById('userId').value || 'web-user';
+            localEventSource = new EventSource(`/api/notifications/subscribe/${userId}`);
+            connectionStartTime = new Date();
+            
+            localEventSource.onopen = function() {
+                updateConnectionStatus(true);
+                logMessage('시스템', '실시간 알림 연결이 설정되었습니다.', 'success');
+                updateConnectionTime();
+            };
+
+            localEventSource.onmessage = function(event) {
+                logMessage('일반', event.data, 'info');
+            };
+
+            localEventSource.addEventListener('connected', function(event) {
+                logMessage('연결', event.data, 'success');
+            });
+
+            localEventSource.addEventListener('notification', function(event) {
+                const notification = JSON.parse(event.data);
+                logMessage('알림', `${notification.title}: ${notification.message}`, getLogType(notification.type));
+                
+                if (document.getElementById('soundEnabled').checked) {
+                    playNotificationSound();
+                }
+            });
+
+            localEventSource.onerror = function(event) {
+                updateConnectionStatus(false);
+                logMessage('오류', '연결이 끊어졌습니다. 재연결을 시도합니다...', 'error');
+                
+                setTimeout(() => {
+                    connectLocalSSE();
+                }, 3000);
+            };
+
+            // 연결 시간 업데이트
+            setInterval(updateConnectionTime, 1000);
+        }
+
+        function updateConnectionStatus(connected) {
+            const indicator = document.getElementById('connectionIndicator');
+            const status = document.getElementById('connectionStatus');
+            const details = document.getElementById('connectionDetails');
+            
+            if (connected) {
+                indicator.innerHTML = '<i class="fas fa-circle text-success fa-2x"></i>';
+                status.textContent = '연결됨';
+                details.textContent = '실시간 알림을 수신할 수 있습니다.';
+            } else {
+                indicator.innerHTML = '<i class="fas fa-circle text-danger fa-2x"></i>';
+                status.textContent = '연결 끊김';
+                details.textContent = '연결을 재시도하고 있습니다...';
+            }
+        }
+
+        function updateConnectionTime() {
+            if (connectionStartTime) {
+                const now = new Date();
+                const diff = Math.floor((now - connectionStartTime) / 1000);
+                const minutes = Math.floor(diff / 60);
+                const seconds = diff % 60;
+                document.getElementById('connectionTime').textContent = 
+                    `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            }
+        }
+
+        function logMessage(type, message, level) {
+            messageCount++;
+            document.getElementById('messageCount').textContent = messageCount;
+            
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = {
+                timestamp,
+                type,
+                message,
+                level
+            };
+            messages.push(logEntry);
+            
+            const logDiv = document.getElementById('messageLog');
+            const messageEl = document.createElement('div');
+            messageEl.className = `mb-2 p-2 rounded log-${level}`;
+            messageEl.style.borderLeft = `4px solid ${getLevelColor(level)}`;
+            messageEl.innerHTML = `
+                <strong>[${timestamp}] ${type}:</strong> ${message}
+            `;
+            
+            // 첫 번째 메시지인 경우 placeholder 제거
+            if (messageCount === 1) {
+                logDiv.innerHTML = '';
+            }
+            
+            logDiv.appendChild(messageEl);
+            
+            // 자동 스크롤
+            if (document.getElementById('autoScroll').checked) {
+                logDiv.scrollTop = logDiv.scrollHeight;
+            }
+        }
+
+        function getLevelColor(level) {
+            switch(level) {
+                case 'success': return '#28a745';
+                case 'info': return '#17a2b8';
+                case 'warning': return '#ffc107';
+                case 'error': return '#dc3545';
+                default: return '#6c757d';
+            }
+        }
+
+        function getLogType(notificationType) {
+            switch(notificationType) {
+                case 'TODO_CREATED': return 'success';
+                case 'TODO_UPDATED': return 'info';
+                case 'TODO_DELETED': return 'warning';
+                case 'TODO_COMPLETED': return 'success';
+                default: return 'info';
+            }
+        }
+
+        function sendTestNotification() {
+            const userId = document.getElementById('userId').value || 'web-user';
+            fetch(`/api/notifications/test?userId=${userId}`, {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    logMessage('액션', '테스트 알림을 전송했습니다.', 'info');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                logMessage('오류', '테스트 알림 전송에 실패했습니다.', 'error');
+            });
+        }
+
+        function createTestTodo() {
+            const title = "실시간 알림 테스트 " + new Date().toLocaleTimeString();
+            const description = "실시간 알림 기능을 테스트하기 위해 생성된 할일입니다.";
+            
+            fetch('/api/todos', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    title: title,
+                    description: description
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    logMessage('액션', '테스트 할일을 생성했습니다: ' + title, 'success');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                logMessage('오류', '테스트 할일 생성에 실패했습니다.', 'error');
+            });
+        }
+
+        function sendBulkNotifications() {
+            logMessage('액션', '다중 알림을 전송하기 시작합니다...', 'info');
+            
+            for (let i = 1; i <= 5; i++) {
+                setTimeout(() => {
+                    const userId = document.getElementById('userId').value || 'web-user';
+                    fetch(`/api/notifications/test?userId=${userId}`, {
+                        method: 'POST'
+                    })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            logMessage('액션', `다중 알림 ${i}/5 전송 완료`, 'info');
+                        }
+                    })
+                    .catch(error => console.error('Error:', error));
+                }, i * 1000);
+            }
+        }
+
+        function reconnectSSE() {
+            logMessage('액션', '수동으로 재연결을 시도합니다...', 'info');
+            connectLocalSSE();
+        }
+
+        function clearMessages() {
+            if (confirm('모든 메시지를 지우시겠습니까?')) {
+                document.getElementById('messageLog').innerHTML = `
+                    <div class="text-center text-muted">
+                        <i class="fas fa-clock fa-2x mb-2"></i>
+                        <p>실시간 메시지를 기다리는 중...</p>
+                    </div>
+                `;
+                messages = [];
+                messageCount = 0;
+                document.getElementById('messageCount').textContent = '0';
+                logMessage('액션', '메시지 로그를 지웠습니다.', 'info');
+            }
+        }
+
+        function exportLogs() {
+            const logText = messages.map(msg => 
+                `[${msg.timestamp}] ${msg.type}: ${msg.message}`
+            ).join('\n');
+            
+            const blob = new Blob([logText], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `notification-logs-${new Date().toISOString().split('T')[0]}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            logMessage('액션', '로그를 파일로 내보냈습니다.', 'success');
+        }
+
+        function playNotificationSound() {
+            // 간단한 알림음 (Web Audio API 사용)
+            try {
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+                gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.2);
+                
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + 0.2);
+            } catch (error) {
+                console.warn('알림음 재생 실패:', error);
+            }
+        }
+
+        // 페이지 로드 시 연결 시작
+        document.addEventListener('DOMContentLoaded', function() {
+            connectLocalSSE();
+        });
+
+        // 페이지 언로드 시 연결 정리
+        window.addEventListener('beforeunload', function() {
+            if (localEventSource) {
+                localEventSource.close();
+            }
+        });
+    </script>
+</body>
+</html>

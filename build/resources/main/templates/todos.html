@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:replace="layout :: layout(~{::title}, ~{::content})">
+<head>
+    <title>Redis TODO App - 할일 관리</title>
+</head>
+<body>
+    <div th:fragment="content">
+        <div class="row">
+            <div class="col-12">
+                <h2 class="mb-4">
+                    <i class="fas fa-tasks"></i> 할일 관리
+                </h2>
+            </div>
+        </div>
+
+        <!-- 새 할일 생성 폼 -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-plus"></i> 새 할일 추가
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <form id="todoForm" onsubmit="createTodo(event)">
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label for="title" class="form-label">제목 *</label>
+                                        <input type="text" class="form-control" id="title" name="title" 
+                                               required maxlength="200" placeholder="할일 제목을 입력하세요">
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label for="description" class="form-label">설명</label>
+                                        <input type="text" class="form-control" id="description" name="description" 
+                                               maxlength="1000" placeholder="할일 설명을 입력하세요">
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <div class="mb-3">
+                                        <label class="form-label">&nbsp;</label>
+                                        <button type="submit" class="btn btn-primary form-control">
+                                            <i class="fas fa-plus"></i> 추가
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 할일 목록 -->
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list"></i> 할일 목록
+                            <span class="badge bg-primary" th:text="${#lists.size(todos)}">0</span>
+                        </h5>
+                        <div>
+                            <button class="btn btn-success btn-sm" onclick="loadTodos()">
+                                <i class="fas fa-sync"></i> 새로고침
+                            </button>
+                            <button class="btn btn-warning btn-sm" onclick="toggleCompleted()">
+                                <i class="fas fa-eye"></i> <span id="toggleText">완료된 항목 숨기기</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div th:if="${#lists.isEmpty(todos)}" class="text-center text-muted py-5">
+                            <i class="fas fa-inbox fa-4x mb-3"></i>
+                            <h4>할일이 없습니다</h4>
+                            <p>위 폼을 사용해서 새로운 할일을 추가해보세요.</p>
+                        </div>
+                        <div th:unless="${#lists.isEmpty(todos)}" id="todoList">
+                            <div th:each="todo, iterStat : ${todos}" 
+                                 th:id="'todo-' + ${todo.id}"
+                                 class="card mb-3 todo-item"
+                                 th:classappend="${todo.completed} ? 'border-success' : 'border-light'"
+                                 th:data-completed="${todo.completed}">
+                                <div class="card-body">
+                                    <div class="row align-items-center">
+                                        <div class="col-md-1 text-center">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" 
+                                                       th:id="'check-' + ${todo.id}"
+                                                       th:checked="${todo.completed}"
+                                                       th:onchange="'toggleComplete(' + ${todo.id} + ', this.checked)'">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-8">
+                                            <h5 class="card-title mb-1" 
+                                                th:text="${todo.title}"
+                                                th:classappend="${todo.completed} ? 'text-decoration-line-through text-muted' : ''">
+                                                제목
+                                            </h5>
+                                            <p class="card-text mb-1" 
+                                               th:text="${todo.description}"
+                                               th:classappend="${todo.completed} ? 'text-muted' : ''">
+                                                설명
+                                            </p>
+                                            <small class="text-muted">
+                                                생성: <span th:text="${todo.createdAt}">날짜</span>
+                                                <span th:if="${todo.updatedAt != todo.createdAt}">
+                                                    | 수정: <span th:text="${todo.updatedAt}">수정날짜</span>
+                                                </span>
+                                            </small>
+                                        </div>
+                                        <div class="col-md-3 text-end">
+                                            <div class="btn-group btn-group-sm" role="group">
+                                                <button type="button" class="btn btn-outline-primary"
+                                                        th:onclick="'editTodo(' + ${todo.id} + ')'">
+                                                    <i class="fas fa-edit"></i> 수정
+                                                </button>
+                                                <button type="button" class="btn btn-outline-danger"
+                                                        th:onclick="'deleteTodo(' + ${todo.id} + ')'">
+                                                    <i class="fas fa-trash"></i> 삭제
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 수정 모달 -->
+        <div class="modal fade" id="editModal" tabindex="-1">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">할일 수정</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form id="editForm" onsubmit="updateTodo(event)">
+                        <div class="modal-body">
+                            <input type="hidden" id="editId" name="id">
+                            <div class="mb-3">
+                                <label for="editTitle" class="form-label">제목 *</label>
+                                <input type="text" class="form-control" id="editTitle" name="title" 
+                                       required maxlength="200">
+                            </div>
+                            <div class="mb-3">
+                                <label for="editDescription" class="form-label">설명</label>
+                                <textarea class="form-control" id="editDescription" name="description" 
+                                          rows="3" maxlength="1000"></textarea>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="editCompleted" name="completed">
+                                <label class="form-check-label" for="editCompleted">
+                                    완료 상태로 표시
+                                </label>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">취소</button>
+                            <button type="submit" class="btn btn-primary">저장</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let showCompleted = true;
+        let editModal;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            editModal = new bootstrap.Modal(document.getElementById('editModal'));
+        });
+
+        function createTodo(event) {
+            event.preventDefault();
+            
+            const formData = new FormData(event.target);
+            const todoData = {
+                title: formData.get('title'),
+                description: formData.get('description')
+            };
+
+            fetch('/api/todos', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(todoData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showNotification('할일 생성', '새로운 할일이 생성되었습니다!', 'success');
+                    event.target.reset();
+                    setTimeout(loadTodos, 1000);
+                } else {
+                    showNotification('오류', data.message || '할일 생성에 실패했습니다.', 'danger');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+            });
+        }
+
+        function toggleComplete(id, completed) {
+            fetch(`/api/todos/${id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ completed: completed })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const todoElement = document.getElementById(`todo-${id}`);
+                    todoElement.setAttribute('data-completed', completed);
+                    
+                    if (completed) {
+                        todoElement.classList.add('border-success');
+                        todoElement.classList.remove('border-light');
+                        showNotification('할일 완료', '할일이 완료되었습니다!', 'success');
+                    } else {
+                        todoElement.classList.remove('border-success');
+                        todoElement.classList.add('border-light');
+                        showNotification('할일 미완료', '할일이 미완료로 변경되었습니다.', 'info');
+                    }
+                    
+                    setTimeout(loadTodos, 1000);
+                } else {
+                    // 실패 시 체크박스 원상복구
+                    document.getElementById(`check-${id}`).checked = !completed;
+                    showNotification('오류', data.message || '상태 변경에 실패했습니다.', 'danger');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                document.getElementById(`check-${id}`).checked = !completed;
+                showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+            });
+        }
+
+        function editTodo(id) {
+            fetch(`/api/todos/${id}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const todo = data.data;
+                    document.getElementById('editId').value = todo.id;
+                    document.getElementById('editTitle').value = todo.title;
+                    document.getElementById('editDescription').value = todo.description;
+                    document.getElementById('editCompleted').checked = todo.completed;
+                    editModal.show();
+                } else {
+                    showNotification('오류', '할일 정보를 불러올 수 없습니다.', 'danger');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+            });
+        }
+
+        function updateTodo(event) {
+            event.preventDefault();
+            
+            const formData = new FormData(event.target);
+            const id = formData.get('id');
+            const todoData = {
+                title: formData.get('title'),
+                description: formData.get('description'),
+                completed: formData.get('completed') === 'on'
+            };
+
+            fetch(`/api/todos/${id}`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(todoData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showNotification('할일 수정', '할일이 수정되었습니다!', 'success');
+                    editModal.hide();
+                    setTimeout(loadTodos, 1000);
+                } else {
+                    showNotification('오류', data.message || '할일 수정에 실패했습니다.', 'danger');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+            });
+        }
+
+        function deleteTodo(id) {
+            if (confirm('정말로 이 할일을 삭제하시겠습니까?')) {
+                fetch(`/api/todos/${id}`, {
+                    method: 'DELETE'
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        showNotification('할일 삭제', '할일이 삭제되었습니다.', 'warning');
+                        setTimeout(loadTodos, 1000);
+                    } else {
+                        showNotification('오류', data.message || '할일 삭제에 실패했습니다.', 'danger');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+                });
+            }
+        }
+
+        function loadTodos() {
+            location.reload();
+        }
+
+        function toggleCompleted() {
+            showCompleted = !showCompleted;
+            const todoItems = document.querySelectorAll('.todo-item');
+            const toggleText = document.getElementById('toggleText');
+            
+            todoItems.forEach(item => {
+                const isCompleted = item.getAttribute('data-completed') === 'true';
+                if (isCompleted && !showCompleted) {
+                    item.style.display = 'none';
+                } else {
+                    item.style.display = 'block';
+                }
+            });
+            
+            toggleText.textContent = showCompleted ? '완료된 항목 숨기기' : '완료된 항목 보이기';
+        }
+    </script>
+</body>
+</html>

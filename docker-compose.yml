@@ -1,0 +1,59 @@
+version: '3.8'
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: todo-mysql
+    restart: always
+    environment:
+      MYSQL_DATABASE: todoapp
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_USER: todouser
+      MYSQL_PASSWORD: todopassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - todo-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: todo-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - todo-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      timeout: 3s
+      retries: 5
+
+  # Redis Insight (Redis 관리 도구)
+  redis-insight:
+    image: redislabs/redisinsight:latest
+    container_name: todo-redis-insight
+    restart: always
+    ports:
+      - "8001:8001"
+    networks:
+      - todo-network
+    depends_on:
+      - redis
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  todo-network:
+    driver: bridge

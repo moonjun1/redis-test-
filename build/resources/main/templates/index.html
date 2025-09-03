@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org" th:replace="layout :: layout(~{::title}, ~{::content})">
+<head>
+    <title>Redis TODO App - 홈</title>
+</head>
+<body>
+    <div th:fragment="content">
+        <!-- 캐시 통계 카드 -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card cache-stats">
+                    <div class="card-body">
+                        <h5 class="card-title">
+                            <i class="fas fa-chart-line"></i> 캐시 통계
+                        </h5>
+                        <div class="row text-center">
+                            <div class="col-md-2">
+                                <h3 th:text="${cacheStats.totalRequests}">0</h3>
+                                <small>총 요청</small>
+                            </div>
+                            <div class="col-md-2">
+                                <h3 th:text="${cacheStats.cacheHits}">0</h3>
+                                <small>캐시 히트</small>
+                            </div>
+                            <div class="col-md-2">
+                                <h3 th:text="${cacheStats.cacheMisses}">0</h3>
+                                <small>캐시 미스</small>
+                            </div>
+                            <div class="col-md-2">
+                                <h3 th:text="${#numbers.formatDecimal(cacheStats.hitRate, 1, 1)} + '%'">0.0%</h3>
+                                <small>히트율</small>
+                            </div>
+                            <div class="col-md-2">
+                                <h3 th:text="${cacheStats.redisMemoryHuman}">0B</h3>
+                                <small>메모리 사용</small>
+                            </div>
+                            <div class="col-md-2">
+                                <h3 th:text="${cacheStats.totalKeys}">0</h3>
+                                <small>총 키 개수</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 할일 목록 -->
+        <div class="row">
+            <div class="col-md-8">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list"></i> 최근 할일 목록
+                        </h5>
+                        <a href="/todos" class="btn btn-primary btn-sm">
+                            <i class="fas fa-plus"></i> 할일 관리
+                        </a>
+                    </div>
+                    <div class="card-body">
+                        <div th:if="${#lists.isEmpty(todos)}" class="text-center text-muted py-4">
+                            <i class="fas fa-inbox fa-3x mb-3"></i>
+                            <p>등록된 할일이 없습니다.</p>
+                        </div>
+                        <div th:unless="${#lists.isEmpty(todos)}">
+                            <div class="list-group">
+                                <div th:each="todo : ${todos}" 
+                                     class="list-group-item d-flex justify-content-between align-items-start"
+                                     th:classappend="${todo.completed} ? 'list-group-item-success' : ''">
+                                    <div class="ms-2 me-auto">
+                                        <div class="fw-bold">
+                                            <i th:class="${todo.completed} ? 'fas fa-check-circle text-success' : 'far fa-circle text-muted'"></i>
+                                            <span th:text="${todo.title}" th:classappend="${todo.completed} ? 'text-decoration-line-through' : ''">제목</span>
+                                        </div>
+                                        <small th:text="${todo.description}" class="text-muted">설명</small>
+                                        <br>
+                                        <small class="text-muted">
+                                            생성: <span th:text="${todo.createdAt}">날짜</span>
+                                        </small>
+                                    </div>
+                                    <span class="badge bg-primary rounded-pill" th:text="'ID: ' + ${todo.id}">ID</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 빠른 액션 -->
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-bolt"></i> 빠른 액션
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-success" onclick="createTestTodo()">
+                                <i class="fas fa-plus"></i> 테스트 할일 생성
+                            </button>
+                            <button class="btn btn-info" onclick="sendTestNotification()">
+                                <i class="fas fa-bell"></i> 테스트 알림 전송
+                            </button>
+                            <button class="btn btn-warning" onclick="refreshCache()">
+                                <i class="fas fa-sync"></i> 캐시 새로고침
+                            </button>
+                            <a href="/dashboard" class="btn btn-primary">
+                                <i class="fas fa-chart-bar"></i> 상세 모니터링
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 실시간 통계 -->
+                <div class="card mt-3">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="fas fa-clock"></i> 실시간 정보
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-2">
+                            <i class="fas fa-calendar"></i> 
+                            마지막 업데이트: <span id="lastUpdate" th:text="${cacheStats.timestamp}">-</span>
+                        </p>
+                        <p class="mb-0">
+                            <i class="fas fa-server"></i>
+                            Redis 연결: <span class="text-success">정상</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="javascript">
+        function createTestTodo() {
+            const title = "테스트 할일 " + new Date().toLocaleTimeString();
+            const description = "자동 생성된 테스트 할일입니다.";
+            
+            fetch('/api/todos', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    title: title,
+                    description: description
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showNotification('할일 생성', '새로운 할일이 생성되었습니다!', 'success');
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showNotification('오류', '할일 생성에 실패했습니다.', 'danger');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('오류', '네트워크 오류가 발생했습니다.', 'danger');
+            });
+        }
+
+        function sendTestNotification() {
+            fetch('/api/notifications/test?userId=web-user', {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showNotification('알림 테스트', '테스트 알림이 전송되었습니다!', 'info');
+                }
+            })
+            .catch(error => console.error('Error:', error));
+        }
+
+        function refreshCache() {
+            location.reload();
+            showNotification('캐시 새로고침', '페이지를 새로고침합니다.', 'info');
+        }
+
+        // 5초마다 캐시 통계 자동 업데이트
+        setInterval(function() {
+            fetch('/api/monitoring/cache/stats')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        document.getElementById('lastUpdate').textContent = data.data.timestamp;
+                    }
+                })
+                .catch(error => console.error('Stats update error:', error));
+        }, 5000);
+    </script>
+</body>
+</html>
